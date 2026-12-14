@@ -1,0 +1,196 @@
+version: "3.8"
+
+services:
+  prometheus:
+    image: prom/prometheus:v2.49.1
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.path=/prometheus
+      - --storage.tsdb.retention.time=168h
+    ports:
+      - target: 9090
+        published: 9090
+    configs:
+      - source: prometheus_config
+        target: /etc/prometheus/prometheus.yml
+      - source: prometheus_alert_rules
+        target: /etc/prometheus/alert-rules.yml
+    volumes:
+      - prometheus_data:/prometheus
+    networks:
+      - do7_default
+    deploy:
+      placement:
+        constraints:
+          - node.hostname == worker01
+
+  loki:
+    image: grafana/loki:2.9.6
+    command:
+      - -config.file=/etc/loki/local-config.yaml
+    ports:
+      - target: 3100
+        published: 3100
+    configs:
+      - source: loki_config
+        target: /etc/loki/local-config.yaml
+    volumes:
+      - loki_data:/loki
+    networks:
+      - do7_default
+    deploy:
+      placement:
+        constraints:
+          - node.hostname == worker01
+
+  promtail:
+    image: grafana/promtail:2.9.6
+    command:
+      - -config.file=/etc/promtail/config.yml
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - /var/lib/docker/containers:/var/lib/docker/containers:ro
+    configs:
+      - source: promtail_config
+        target: /etc/promtail/config.yml
+    networks:
+      - do7_default
+    deploy:
+      mode: global
+
+  node-exporter:
+    image: prom/node-exporter:v1.7.0
+    command:
+      - --path.rootfs=/rootfs
+      - --path.procfs=/host/proc
+      - --path.sysfs=/host/sys
+    ports:
+      - target: 9100
+        published: 9100
+        mode: host
+    volumes:
+      - /proc:/host/proc:ro
+      - /sys:/host/sys:ro
+      - /:/rootfs:ro
+    networks:
+      - do7_default
+    deploy:
+      mode: global
+
+  cadvisor:
+    image: gcr.io/cadvisor/cadvisor:v0.47.2
+    privileged: true
+    command:
+      - --docker_only=true
+      - --housekeeping_interval=10s
+    ports:
+      - target: 8080
+        published: 8080
+        mode: host
+    volumes:
+      - /var/run:/var/run:ro
+      - /sys:/sys:ro
+      - /var/lib/docker/:/var/lib/docker:ro
+      - /dev/disk/:/dev/disk:ro
+    networks:
+      - do7_default
+    deploy:
+      mode: global
+
+  blackbox-exporter:
+    image: prom/blackbox-exporter:v0.25.0
+    command:
+      - --config.file=/etc/blackbox_exporter/blackbox.yml
+    configs:
+      - source: blackbox_config
+        target: /etc/blackbox_exporter/blackbox.yml
+    networks:
+      - do7_default
+    deploy:
+      placement:
+        constraints:
+          - node.hostname == worker01
+  # Grafana. Провижининг и дашборд подключаются через swarm-конфиги, а не bind
+  # mount: синхронизация каталога в вагранте отключена, /vagrant есть только на
+  # manager01, а конфиги swarm раздаёт на все ноды - как у prometheus и loki.
+  # Все файлы лежат в /etc/grafana, /var/lib/grafana остаётся записываемым
+  # для самого приложения.
+  grafana:
+    image: grafana/grafana:10.4.3
+    ports:
+      - target: 3000
+        published: 3000
+    configs:
+      - source: grafana_datasources_config
+        target: /etc/grafana/provisioning/datasources/datasources.yml
+      - source: grafana_dashboards_provider_config
+        target: /etc/grafana/provisioning/dashboards/provider.yml
+      - source: grafana_dashboard_json
+        target: /etc/grafana/dashboards/app-monitoring.json
+    environment:
+      - GF_SECURITY_ADMIN_USER=admin
+      - GF_SECURITY_ADMIN_PASSWORD=admin
+      - GF_PATHS_PROVISIONING=/etc/grafana/provisioning
+      - GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH=/etc/grafana/dashboards/app-monitoring.json
+    networks:
+      - do7_default
+    deploy:
+      restart_policy:
+        condition: on-failure
+      placement:
+        constraints:
+          - node.hostname == worker01
+
+  # Alertmanager принимает алерты от Prometheus и рассылает их на почту и в
+  # Telegram. Конфиг с секретами (SMTP, bot-token) раздаётся swarm-конфигом,
+  # а не bind mount, по той же причине, что и у Grafana: /vagrant есть только
+  # на manager01. Сам файл alertmanager.yml держим локально (в .gitignore).
+  alertmanager:
+    image: prom/alertmanager:v0.27.0
+    command:
+      - --config.file=/etc/alertmanager/alertmanager.yml
+      - --web.listen-address=:9093
+    ports:
+      - target: 9093
+        published: 9093
+    configs:
+      - source: alertmanager_config
+        target: /etc/alertmanager/alertmanager.yml
+    volumes:
+      - alertmanager_data:/alertmanager
+    networks:
+      - do7_default
+    deploy:
+      placement:
+        constraints:
+          - node.hostname == worker01
+
+networks:
+  do7_default:
+    external: true
+    name: do7_default
+
+configs:
+  prometheus_config:
+    file: ./prometheus/prometheus.yml
+  prometheus_alert_rules:
+    file: ./prometheus/alert-rules.yml
+  loki_config:
+    file: ./loki/loki-config.yml
+  promtail_config:
+    file: ./promtail/promtail-config.yml
+  blackbox_config:
+    file: ./blackbox/blackbox.yml
+  grafana_datasources_config:
+    file: ./grafana/provisioning/datasources/datasources.yml
+  grafana_dashboards_provider_config:
+    file: ./grafana/provisioning/dashboards/provider.yml
+  grafana_dashboard_json:
+    file: ./grafana/dashboards/app-monitoring.json
+  alertmanager_config:
+    file: ./alertmanager/alertmanager.yml
+
+volumes:
+  prometheus_data:
+  loki_data:
+  alertmanager_data:

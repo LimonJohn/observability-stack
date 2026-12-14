@@ -1,0 +1,29 @@
+global:
+  resolve_timeout: 5m
+
+# Все алерты идут в один получатель default: письмо на почту и сообщение в
+# Telegram. Плейсхолдеры ${...} подставляет deploy-monitoring.sh из локального
+# alertmanager.env (в git не хранится), поэтому в репозитории секретов нет.
+route:
+  receiver: default
+  group_by:
+    - alertname
+  group_wait: 10s
+  group_interval: 1m
+  repeat_interval: 1h
+
+receivers:
+  - name: default
+    email_configs:
+      - send_resolved: true
+        to: ${EMAIL}
+        from: ${EMAIL}
+        smarthost: smtp.gmail.com:587
+        auth_username: ${EMAIL}
+        auth_password: ${APP_PASSWORD}
+        require_tls: true
+    telegram_configs:
+      - send_resolved: true
+        bot_token: ${BOT_TOKEN}
+        chat_id: ${CHAT_ID}
+        parse_mode: HTML

@@ -1,0 +1,15 @@
+# Local secrets
+src/monitoring/alertmanager/alertmanager.env
+.env
+.env.*
+!.env.example
+*.key
+*.pem
+
+# Vagrant
+.vagrant/
+.vagrant.d/
+
+# OS
+.DS_Store
+Thumbs.db

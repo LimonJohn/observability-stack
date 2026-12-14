@@ -1,0 +1,36 @@
+groups:
+  - name: critical-events
+    rules:
+      # Доступная память на ноде упала ниже 100 МБ.
+      - alert: NodeMemoryAvailableLow
+        expr: node_memory_MemAvailable_bytes{job="node_exporter"} < 100 * 1024 * 1024
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Мало доступной памяти на {{ $labels.instance }}"
+          description: "Доступно {{ $value | humanize1024 }} — меньше 100 МиБ."
+
+      # Затраченная RAM сервисом превысила 1 ГБ (метрика cadvisor).
+      - alert: ServiceMemoryUsageHigh
+        expr: >-
+          sum(container_memory_usage_bytes{container_label_com_docker_swarm_service_name!=""})
+          by (container_label_com_docker_swarm_service_name) > 1024 * 1024 * 1024
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Сервис {{ $labels.container_label_com_docker_swarm_service_name }} потребляет много RAM"
+          description: "Затрачено {{ $value | humanize1024 }} — больше 1 ГиБ."
+
+      # Использование CPU сервисом превысило 10%.
+      - alert: ServiceCpuUsageHigh
+        expr: >-
+          sum(rate(container_cpu_usage_seconds_total{container_label_com_docker_swarm_service_name!=""}[5m]))
+          by (container_label_com_docker_swarm_service_name) * 100 > 10
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Высокая загрузка CPU у сервиса {{ $labels.container_label_com_docker_swarm_service_name }}"
+          description: "Использование CPU {{ printf \"%.1f\" $value }}% — больше 10%."

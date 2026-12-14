@@ -1,0 +1,7 @@
+Third-party materials
+=====================
+
+The application Docker images referenced by `src/docker-compose.swarm.yml` are
+built from the School 21 starter application. Their source code is not included
+in this repository; only the deployment manifests and monitoring stack are
+provided here.
